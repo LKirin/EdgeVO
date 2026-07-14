@@ -1,0 +1,13 @@
+*.json
+
+node_modules/
+
+*.pem
+
+dataset/
+dataset.zip
+
+.vscode/
+.idea/
+*.swp
+*.swo

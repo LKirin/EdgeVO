@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>EdgeVO - WebXR Capture</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #000;
+            color: #fff;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #controls {
+            padding: 15px;
+            padding-top: calc(20px + env(safe-area-inset-top, 25px));
+            background: rgba(34, 34, 34, 0.9);
+            display: flex;
+            justify-content: space-around;
+            gap: 10px;
+            z-index: 1000;
+            position: relative;
+        }
+
+        button {
+            padding: 12px;
+            font-size: 16px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            flex: 1;
+            font-weight: bold;
+        }
+
+        .btn-start {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-stop {
+            background: #f44336;
+            color: white;
+        }
+
+        button:disabled {
+            background: #555;
+            color: #999;
+            cursor: not-allowed;
+        }
+
+        #status {
+            padding-top: calc(8px + env(safe-area-inset-top, 0px));
+            text-align: center;
+            padding: 8px;
+            background: rgba(51, 51, 51, 0.9);
+            font-size: 14px;
+            position: relative;
+            z-index: 1000;
+        }
+
+        #stats {
+            padding-top: calc(8px + env(safe-area-inset-top, 0px));
+            display: flex;
+            justify-content: space-around;
+            padding: 8px;
+            background: rgba(26, 26, 26, 0.9);
+            font-size: 12px;
+            position: relative;
+            z-index: 1000;
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-value {
+            color: #0f0;
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .stat-label {
+            color: #888;
+            font-size: 10px;
+        }
+
+        #arData {
+            padding-top: calc(8px + env(safe-area-inset-top, 0px));
+            text-align: center;
+            padding: 5px;
+            background: rgba(10, 10, 10, 0.9);
+            font-size: 11px;
+            color: #0ff;
+            position: relative;
+            z-index: 1000;
+        }
+
+        #videoContainer {
+            flex: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: transparent;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 100px;
+            font-weight: bold;
+            color: rgba(255, 255, 255, 0.8);
+            text-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+            display: none;
+            z-index: 999;
+        }
+
+        #modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+
+        .modal-content {
+            background: #333;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .modal-content h3 {
+            margin-top: 0;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .modal-buttons button {
+            padding: 10px 20px;
+            font-size: 16px;
+        }
+
+        .btn-save {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-delete {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-cancel {
+            background: #666;
+            color: white;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="controls">
+        <button id="btnStart" class="btn-start">Start</button>
+        <button id="btnStop" class="btn-stop" disabled>Stop</button>
+    </div>
+    <div id="status">Status: Waiting for connection...</div>
+    <div id="stats">
+        <div class="stat-item">
+            <div class="stat-value" id="frameCount">0</div>
+            <div class="stat-label">Frames</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-value" id="recordTime">00:00</div>
+            <div class="stat-label">Time</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-value" id="connectionStatus">❌</div>
+            <div class="stat-label">Connection</div>
+        </div>
+    </div>
+    <div id="arData">ARCore: waiting...</div>
+    <div id="videoContainer">
+        <div id="overlay"></div>
+    </div>
+    <div id="modal">
+        <div class="modal-content">
+            <h3>Save session?</h3>
+            <p>Frames: <span id="modalFrameCount">0</span></p>
+            <div class="modal-buttons">
+                <button class="btn-save" id="btnSave">Save</button>
+                <button class="btn-delete" id="btnDelete">Delete</button>
+                <button class="btn-cancel" id="btnCancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const overlay = document.getElementById('overlay');
+        const status = document.getElementById('status');
+        const arDataDiv = document.getElementById('arData');
+        const frameCountSpan = document.getElementById('frameCount');
+        const recordTimeSpan = document.getElementById('recordTime');
+        const connectionStatusSpan = document.getElementById('connectionStatus');
+        const btnStart = document.getElementById('btnStart');
+        const btnStop = document.getElementById('btnStop');
+        const modal = document.getElementById('modal');
+        const btnSave = document.getElementById('btnSave');
+        const btnDelete = document.getElementById('btnDelete');
+        const btnCancel = document.getElementById('btnCancel');
+        const modalFrameCountSpan = document.getElementById('modalFrameCount');
+
+        let ws;
+        let xrSession = null;
+        let xrRefSpace = null;
+        let gl = null;
+        let glBinding = null;
+        let xrCanvas = null;
+        let captureCanvas = null;
+        let captureCtx = null;
+        let shaderProgram = null;
+        let aPositionLoc = null;
+        let uTextureLoc = null;
+        let quadBuffer = null;
+        let renderFramebuffer = null;
+        let renderTexture = null;
+        let isRecording = false;
+        let frameCount = 0;
+        let lastFrameTime = 0;
+        let recordStartTime;
+        let timeInterval;
+
+        let arCoreData = {
+            position: { x: 0, y: 0, z: 0 },
+            angles: { alpha: 0, beta: 0, gamma: 0 },
+            timestamp: 0
+        };
+
+        const vsSource = `
+attribute vec2 aPosition;
+varying vec2 vTexCoord;
+void main() {
+    vTexCoord = aPosition * 0.5 + 0.5;
+    gl_Position = vec4(aPosition, 0.0, 1.0);
+}
+`;
+
+        const fsSource = `
+precision mediump float;
+uniform sampler2D uTexture;
+varying vec2 vTexCoord;
+void main() {
+    gl_FragColor = texture2D(uTexture, vTexCoord);
+}
+`;
+
+        function connectWS() {
+            ws = new WebSocket('wss://YOUR_IP:3000'); // replace with your server IP
+            ws.onopen = () => {
+                status.innerText = 'Status: Connected to server';
+                connectionStatusSpan.innerText = '✅';
+                connectionStatusSpan.style.color = '#0f0';
+                btnStart.disabled = false;
+            };
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.status === 'session_started') status.innerText = `Status: Recording session ${data.sessionId}`;
+                    if (data.status === 'session_saved') status.innerText = `Status: Session saved. Frames: ${data.frameCount}`;
+                    if (data.status === 'session_deleted') status.innerText = `Status: Session deleted`;
+                } catch (e) { }
+            };
+            ws.onclose = () => {
+                status.innerText = 'Status: Connection lost';
+                connectionStatusSpan.innerText = '❌';
+                connectionStatusSpan.style.color = '#f00';
+                stopRecording();
+                btnStart.disabled = true;
+            };
+        }
+
+        function initShaders() {
+            const vs = gl.createShader(gl.VERTEX_SHADER);
+            gl.shaderSource(vs, vsSource);
+            gl.compileShader(vs);
+
+            const fs = gl.createShader(gl.FRAGMENT_SHADER);
+            gl.shaderSource(fs, fsSource);
+            gl.compileShader(fs);
+
+            shaderProgram = gl.createProgram();
+            gl.attachShader(shaderProgram, vs);
+            gl.attachShader(shaderProgram, fs);
+            gl.linkProgram(shaderProgram);
+
+            aPositionLoc = gl.getAttribLocation(shaderProgram, 'aPosition');
+            uTextureLoc = gl.getUniformLocation(shaderProgram, 'uTexture');
+
+            quadBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+                -1, -1,
+                1, -1,
+                -1, 1,
+                1, 1
+            ]), gl.STATIC_DRAW);
+
+            renderFramebuffer = gl.createFramebuffer();
+            renderTexture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, renderTexture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 640, 480, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+            gl.bindFramebuffer(gl.FRAMEBUFFER, renderFramebuffer);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, renderTexture, 0);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
+
+        async function startARSession() {
+            if (!navigator.xr) {
+                alert('WebXR is not supported!');
+                return false;
+            }
+            const isSupported = await navigator.xr.isSessionSupported('immersive-ar');
+            if (!isSupported) {
+                alert('AR is not supported!');
+                return false;
+            }
+            try {
+                xrSession = await navigator.xr.requestSession('immersive-ar', {
+                    requiredFeatures: ['local-floor', 'camera-access'],
+                    optionalFeatures: ['dom-overlay'],
+                    domOverlay: { root: document.body }
+                });
+
+                xrCanvas = document.createElement('canvas');
+                gl = xrCanvas.getContext('webgl2', { xrCompatible: true, preserveDrawingBuffer: true });
+                if (!gl) gl = xrCanvas.getContext('webgl', { xrCompatible: true, preserveDrawingBuffer: true });
+
+                await gl.makeXRCompatible();
+
+                glBinding = new XRWebGLBinding(xrSession, gl);
+
+                const glLayer = new XRWebGLLayer(xrSession, gl);
+                xrSession.updateRenderState({ baseLayer: glLayer });
+                xrRefSpace = await xrSession.requestReferenceSpace('local-floor');
+
+                captureCanvas = document.createElement('canvas');
+                captureCanvas.width = 640;
+                captureCanvas.height = 480;
+                captureCtx = captureCanvas.getContext('2d');
+
+                initShaders();
+
+                xrSession.addEventListener('end', onSessionEnd);
+                xrSession.requestAnimationFrame(onXRFrame);
+                return true;
+            } catch (err) {
+                alert('Error starting AR: ' + err + '\n\nPossible fixes:\n1. Enable "WebXR Raw Camera Access" flag in chrome://flags\n2. Allow camera access for this site');
+                return false;
+            }
+        }
+
+        function onSessionEnd() {
+            xrSession = null;
+        }
+
+        function onXRFrame(time, frame) {
+            if (!xrSession) return;
+            xrSession.requestAnimationFrame(onXRFrame);
+            const pose = frame.getViewerPose(xrRefSpace);
+            if (pose) {
+                const position = pose.transform.position;
+                const orientation = pose.transform.orientation;
+                const euler = quaternionToEuler(orientation.x, orientation.y, orientation.z, orientation.w);
+
+                arCoreData.position = { x: position.x, y: position.y, z: position.z };
+                arCoreData.angles = euler;
+                arCoreData.timestamp = time;
+
+                arDataDiv.innerText = `ARCore: X=${position.x.toFixed(2)} Y=${position.y.toFixed(2)} Z=${position.z.toFixed(2)}m | α=${euler.alpha.toFixed(1)}° β=${euler.beta.toFixed(1)}° γ=${euler.gamma.toFixed(1)}°`;
+
+                if (isRecording && (time - lastFrameTime) >= 35) {
+                    captureAndSendFrame(time, pose);
+                    lastFrameTime = time;
+                }
+            }
+        }
+
+        function captureAndSendFrame(timestamp, pose) {
+            if (!gl || !glBinding || ws.readyState !== WebSocket.OPEN) return;
+
+            try {
+                const view = pose.views[0];
+                if (!view || !view.camera) return;
+
+                const cameraTexture = glBinding.getCameraImage(view.camera);
+                if (!cameraTexture) return;
+
+                gl.bindFramebuffer(gl.FRAMEBUFFER, renderFramebuffer);
+                gl.viewport(0, 0, 640, 480);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+
+                gl.useProgram(shaderProgram);
+                gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+                gl.enableVertexAttribArray(aPositionLoc);
+                gl.vertexAttribPointer(aPositionLoc, 2, gl.FLOAT, false, 0, 0);
+
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, cameraTexture);
+                gl.uniform1i(uTextureLoc, 0);
+
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+                const pixels = new Uint8Array(640 * 480 * 4);
+                gl.readPixels(0, 0, 640, 480, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
+                const imageData = new ImageData(640, 480);
+                for (let y = 0; y < 480; y++) {
+                    for (let x = 0; x < 640; x++) {
+                        const srcIdx = ((479 - y) * 640 + x) * 4;
+                        const dstIdx = (y * 640 + x) * 4;
+                        imageData.data[dstIdx] = pixels[srcIdx];
+                        imageData.data[dstIdx + 1] = pixels[srcIdx + 1];
+                        imageData.data[dstIdx + 2] = pixels[srcIdx + 2];
+                        imageData.data[dstIdx + 3] = pixels[srcIdx + 3];
+                    }
+                }
+
+                captureCtx.putImageData(imageData, 0, 0);
+
+                captureCanvas.toBlob((blob) => {
+                    if (blob && blob.size > 1000) {
+                        ws.send(blob);
+                        frameCount++;
+                        frameCountSpan.innerText = frameCount;
+                        ws.send(JSON.stringify({
+                            type: 'ar_data',
+                            data: {
+                                frame: frameCount,
+                                timestamp: timestamp,
+                                position: arCoreData.position,
+                                angles: arCoreData.angles
+                            }
+                        }));
+                    }
+                }, 'image/jpeg', 0.7);
+
+                gl.bindFramebuffer(gl.FRAMEBUFFER, xrSession.renderState.baseLayer.framebuffer);
+
+            } catch (err) {
+                console.error('Frame capture error:', err);
+            }
+        }
+
+        function quaternionToEuler(x, y, z, w) {
+            const t0 = 2.0 * (w * x + y * z);
+            const t1 = 1.0 - 2.0 * (x * x + y * y);
+            const roll = Math.atan2(t0, t1) * 180 / Math.PI;
+            const t2 = 2.0 * (w * y - z * x);
+            const t2_clamped = Math.max(-1.0, Math.min(1.0, t2));
+            const pitch = Math.asin(t2_clamped) * 180 / Math.PI;
+            const t3 = 2.0 * (w * z + x * y);
+            const t4 = 1.0 - 2.0 * (y * y + z * z);
+            const yaw = Math.atan2(t3, t4) * 180 / Math.PI;
+            return { alpha: yaw < 0 ? yaw + 360 : yaw, beta: pitch, gamma: roll };
+        }
+
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function updateTime() {
+            if (recordStartTime) {
+                const elapsed = (Date.now() - recordStartTime) / 1000;
+                recordTimeSpan.innerText = formatTime(elapsed);
+            }
+        }
+
+        btnStart.onclick = async () => {
+            btnStart.disabled = true;
+            const arOk = await startARSession();
+            if (!arOk) { btnStart.disabled = false; return; }
+
+            overlay.style.display = 'flex';
+            for (let i = 3; i > 0; i--) {
+                overlay.innerText = i;
+                await new Promise(r => setTimeout(r, 1000));
+            }
+            overlay.innerText = 'GO!';
+            await new Promise(r => setTimeout(r, 500));
+            overlay.style.display = 'none';
+
+            ws.send(JSON.stringify({ action: 'start' }));
+            isRecording = true;
+            frameCount = 0;
+            lastFrameTime = 0;
+            recordStartTime = Date.now();
+            btnStop.disabled = false;
+            timeInterval = setInterval(updateTime, 1000);
+        };
+
+        btnStop.onclick = () => {
+            clearInterval(timeInterval);
+            isRecording = false;
+            modalFrameCountSpan.innerText = frameCount;
+            modal.style.display = 'flex';
+        };
+
+        btnSave.onclick = () => {
+            modal.style.display = 'none';
+            ws.send(JSON.stringify({ action: 'save' }));
+            cleanup();
+        };
+
+        btnDelete.onclick = () => {
+            modal.style.display = 'none';
+            ws.send(JSON.stringify({ action: 'delete' }));
+            cleanup();
+        };
+
+        btnCancel.onclick = () => {
+            modal.style.display = 'none';
+            isRecording = true;
+            timeInterval = setInterval(updateTime, 1000);
+        };
+
+        function cleanup() {
+            if (xrSession) xrSession.end();
+            btnStart.disabled = false;
+            btnStop.disabled = true;
+            recordStartTime = null;
+            recordTimeSpan.innerText = '00:00';
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            clearInterval(timeInterval);
+            if (xrSession) xrSession.end();
+        }
+
+        connectWS();
+    </script>
+</body>
+
+</html>
