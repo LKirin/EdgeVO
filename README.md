@@ -6,7 +6,7 @@ This repository presents the development of a lightweight Visual Odometry (VO) a
 
 The current baseline architecture utilizes a frozen ResNet18 feature extractor followed by an LSTM to predict relative 3D displacement (Δx, Δy, Δz). While functional, this baseline serves as a foundation. The project is actively evolving towards a robust, real-time, end-to-end SLAM solution.
 
-## 🗺️ Project Roadmap (Path A)
+## 🗺️ Project Roadmap
 This repository is actively developed according to the following roadmap:
 
 - [x] **Phase 1: Baseline Pose Prediction** 
